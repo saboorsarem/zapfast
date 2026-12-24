@@ -1,0 +1,12 @@
+[package]
+name = "zapfast-android-xtask"
+version = "0.22.2"
+edition = "2024"
+license = "MIT"
+publish = false
+description = "Pure-Rust build, signing keystore, universal APK merge, and APK verification orchestrator for ZapFast Android"
+
+[dependencies]
+anyhow = "1"
+sha2 = "0.11"
+zip = { version = "9", default-features = false, features = ["deflate"] }

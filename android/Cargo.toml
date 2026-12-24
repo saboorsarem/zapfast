@@ -1,0 +1,127 @@
+[package]
+name = "zapfast-android"
+version = "0.22.2"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+description = "ZapFast for Android: a native WhatsApp client written entirely in Rust (egui + whatsapp-rust)"
+homepage = "https://zapfast.rocks"
+repository = "https://github.com/saboorsarem/zapfast"
+
+[lib]
+name = "zapfast_android"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+# Standalone Cargo workspace so the desktop package and its desktop-only
+# [patch.crates-io] forks (winit/egui tuned for Wayland/macOS/Windows) do not
+# interfere with Android builds. xtask is a pure-Rust build/verification tool.
+[workspace]
+members = ["xtask"]
+default-members = ["."]
+resolver = "3"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.23"
+http = "1"
+tokio-websockets = { version = "0.13.3", default-features = false, features = ["client"] }
+hex = "0.4"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+jiff = "1.0"
+log = "0.4"
+qrcode = { version = "0.14", default-features = false }
+ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros", "fs", "net", "io-util", "test-util"] }
+ureq = { version = "3", default-features = false, features = ["rustls", "socks-proxy"] }
+# Same transport/TLS feature choices as ZapFast's root Cargo.toml.
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls-no-provider", "socks"] }
+
+egui = { version = "0.38.0", features = ["monochrome_emoji_fonts"] }
+eframe = { version = "0.38.0", default-features = false, features = ["glow", "default_fonts", "links", "clipboard", "android-native-activity"] }
+
+# ZapFast's bundled gettext localization and its build-time PO-to-Rust compiler.
+# Both are pure Rust at runtime and build time.
+fastframe-i18n = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+
+# Same whatsapp-rust revision ZapFast pins, minus desktop-only voip/libopus C
+# codecs and OS signal hooks. Session credentials use whatsapp-rust's own
+# sqlite-storage (bundled static library compiled to ARM machine code inside
+# libzapfast_android.so; no OpenSSL/SQLCipher/OpenH264/libwebp C libraries).
+whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "8d17998a49e08ffbc3d7ff24ba0df88819928572", default-features = false, features = ["tokio-transport", "tokio-runtime", "ureq-client", "tokio-native", "ring"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-activity = { version = "0.6.2", features = ["native-activity"] }
+android_logger = "0.14"
+libc = "0.2"
+whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "8d17998a49e08ffbc3d7ff24ba0df88819928572", default-features = false, features = ["sqlite-storage-bundled"] }
+
+[build-dependencies]
+fastframe-i18n = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0", features = ["build"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[package.metadata.android]
+package = "rocks.zapfast.android"
+apk_name = "ZapFastAndroid"
+build_targets = ["aarch64-linux-android"]
+resources = "resources"
+strip = "strip"
+
+[package.metadata.android.sdk]
+min_sdk_version = 24
+target_sdk_version = 35
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.INTERNET"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.ACCESS_NETWORK_STATE"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.POST_NOTIFICATIONS"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.VIBRATE"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.WAKE_LOCK"
+
+[package.metadata.android.application]
+label = "ZapFast"
+icon = "@mipmap/ic_launcher"
+theme = "@android:style/Theme.DeviceDefault.NoActionBar"
+debuggable = false
+has_code = false
+
+[package.metadata.android.application.activity]
+name = "android.app.NativeActivity"
+label = "ZapFast"
+exported = true
+launch_mode = "singleTask"
+orientation = "unspecified"
+config_changes = "orientation|keyboardHidden|keyboard|screenSize|screenLayout|smallestScreenSize|uiMode|density|fontScale|locale|layoutDirection"
+
+[[package.metadata.android.application.activity.intent_filter]]
+actions = ["android.intent.action.MAIN"]
+categories = ["android.intent.category.LAUNCHER"]
+
+[profile.release]
+lto = "thin"
+strip = true
+panic = "abort"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.build-override]
+debug = "line-tables-only"
+
+# Optimize crypto and image codecs in development builds so chat feels native.
+[profile.dev.package."*"]
+opt-level = 2

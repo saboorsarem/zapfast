@@ -32,6 +32,12 @@ The interface is available in English, Chinese (Simplified and Traditional),
 Dutch, French, German, Indonesian, Italian, Javanese, Polish, Portuguese
 (Brazil and Portugal), Russian, Spanish, Sundanese, and Turkish.
 
+> **Fork note (`saboorsarem/zapfast`):** this fork adds a **pure-Rust Android
+> client** in [`android/`](android/) — built with `egui` + `glow` and
+> `whatsapp-rust` at ZapFast's pinned revision, hosted by Android's own
+> `android.app.NativeActivity` (zero Java/Kotlin/Gradle code and zero `.dex`
+> bytecode in the APK). See [Android (pure Rust)](#android-pure-rust) below.
+
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshot-light.png">
   <img src="docs/screenshot.png" alt="ZapFast showing a conversation with an attachment, voice messages, reactions, a quoted reply, and a link preview">
@@ -57,6 +63,78 @@ https://github.com/user-attachments/assets/2bf86b54-45fc-4add-8de7-c426c3cdad9b
 | **Desktop controls** | Use keyboard shortcuts, select and copy text across messages, and stay linked in the tray with notifications. |
 | **Themes** | Choose light, dark, system appearance, or custom colours. On Omarchy, follow your desktop theme. |
 | **Privacy** | Hide locked chats behind a code, or the whole window behind an app lock. Nothing goes to a server of ours. |
+
+## Android (pure Rust)
+
+`android/` is a standalone Cargo workspace containing the Android application
+(`zapfast-android`, crate `zapfast_android`) and a pure-Rust build/verification
+tool (`zapfast-android-xtask`). No `.java`, `.kt`, `.c`, `.cpp`, `.py`, `.sh`, or
+Gradle files exist anywhere in the Android project, and no Gradle daemon or
+build script runs. Only declarative `Cargo.toml` (TOML), YAML CI configuration,
+and the Android-generated binary `AndroidManifest.xml` (markup, with
+`android:hasCode="false"` and `android.app.NativeActivity` from the OS) are used.
+
+### Architecture
+
+- **Entry point:** `android_main(AndroidApp)` (`src/lib.rs`) runs `eframe`
+  (`egui` 0.38 on OpenGL ES via `glow`) directly on `NativeActivity`.
+- **Reused ZapFast code (verbatim via `#[path]` from `../src/`):**
+  `i18n.rs` (all 16 compiled gettext locales), `qr.rs` (vector pairing QR
+  painter), `transport.rs` (Happy Eyeballs multi-address WebSocket dialer),
+  `proxy.rs` (SOCKS5 / HTTP CONNECT proxy support), `safety.rs` and `geo.rs`.
+  `android/build.rs` compiles the existing `../assets/i18n/*.po` catalogs to Rust
+  with `fastframe-i18n` (`polib` + `include-po`), with no gettext tools needed.
+- **Protocol backend:** `src/worker.rs` runs `whatsapp-rust` (same pinned git
+  revision as ZapFast desktop) on a Tokio runtime thread, linked with channel
+  `Command`/`Event` bridge (`src/backend.rs`), just like ZapFast's `backend.rs`.
+  Supports QR and phone-number pair-code linking, offline session persistence
+  (`whatsapp-rust` `SqliteStore` statically bundled into the native `.so`),
+  history sync via `HistorySyncStream`, live messages, reactions, replies,
+  edits, revokes, forwards, receipts, typing and presence, pin/mute/archive/star
+  sync, and image/document upload and download via WhatsApp CDN. VoIP/opus C
+  codecs are excluded so no C media stack is pulled in.
+- **Local archive & settings:** pure-Rust, serde-serialized stores with atomic
+  file writes (`src/store.rs`, `src/settings.rs`) — no SQLCipher or OpenSSL C.
+- **Touch UI (`src/ui/`):** welcome/linking screen (QR + pair code), chat list
+  with search/filter chips and bottom navigation, conversation bubbles with
+  inline `*bold*` / `_italic_` / `~strike~` / ```` ```mono``` ```` styling, quotes,
+  reactions, reply/edit/forward/delete sheets, photo/document attachments,
+  starred/archived views, app-lock PIN (PBKDF2-SHA256), live theme and language
+  switching, proxy settings, and a full offline **Demo mode** with bundled
+  ZapFast demo photos and simulated replies.
+- **Not ported from desktop:** desktop-only `fastframe-*` shell pieces (tray,
+  taskbar/dock, titlebar drag chrome, X11/Wayland portals, single-instance locks)
+  and native C codec/media stacks (SQLCipher/OpenSSL, OpenH264 C++, libwebp
+  animation encoder, libopus). TLS still links `ring` (standard `rustls` crypto
+  provider, compiled to native machine code by `cargo-apk`'s NDK clang config).
+
+### Build with pure-Rust orchestration
+
+Prerequisites: Rust `1.100.1` (with `aarch64-linux-android` target),
+`cargo-apk` 0.10 (`cargo install cargo-apk --version 0.10.0`), Android SDK
+(`platforms;android-35`, `build-tools;35.0.0`, `ndk;27.2.12479018`), and JDK 21
+(used only by Android SDK tools such as `keytool` and `apksigner`, never to
+compile Java code).
+
+```sh
+# Set ANDROID_HOME (or ANDROID_HOME + ANDROID_NDK_HOME) and JAVA_HOME, then:
+cargo run --manifest-path android/xtask/Cargo.toml -- test
+cargo run --manifest-path android/xtask/Cargo.toml -- build --release --abi aarch64-linux-android
+# Or build arm64 + arm32 + x86_64 into a single universal APK:
+cargo run --manifest-path android/xtask/Cargo.toml -- build --release --all-abis --universal
+```
+
+Or invoke `cargo-apk` directly from `android/` (for `aarch64-linux-android`):
+
+```sh
+cd android
+cargo apk build --target aarch64-linux-android --release
+```
+
+The pure-Rust `xtask` verifier checks each APK for binary `AndroidManifest.xml`,
+expected ELF `e_machine` per ABI on `libzapfast_android.so`, and **zero** `.dex`,
+`.class`, Java, Kotlin, C, C++, Python, JavaScript, or shell entries. Signed
+outputs are written to `android/dist/`.
 
 ## Install
 

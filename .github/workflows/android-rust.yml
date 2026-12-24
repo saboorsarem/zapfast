@@ -1,0 +1,59 @@
+# Builds and verifies ZapFast for Android in pure Rust (no Gradle, no Java/Kotlin
+# application code, no C/C++ project source). Uses our Rust xtask orchestrator
+# and cargo-apk to produce NativeActivity APKs.
+
+name: Android (pure Rust)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - ".github/workflows/android-rust.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain with Android targets
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --target aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+          rustup default 1.100.1
+
+      - name: Set up JDK 21 (for Android SDK tooling / apksigner only)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Ensure Android SDK platform, build-tools, and NDK are installed
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Install cargo-apk
+        run: cargo install cargo-apk --version 0.10.0 --locked || cargo install cargo-apk --version 0.10.0
+
+      - name: Run Rust unit tests for Android core modules
+        run: cargo test --manifest-path android/Cargo.toml --lib
+
+      - name: Build and verify Android APKs with pure-Rust xtask
+        run: |
+          export JAVA_HOME="${JAVA_HOME:-/usr/lib/jvm/temurin-21-jdk-amd64}"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          cargo run --release --manifest-path android/xtask/Cargo.toml -- build --release --all-abis --universal
+
+      - name: Upload Android APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: zapfast-android-apks
+          path: android/dist/*.apk
