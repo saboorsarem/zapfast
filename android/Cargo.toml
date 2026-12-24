@@ -60,6 +60,12 @@ android_logger = "0.14"
 libc = "0.2"
 whatsapp-rust = { git = "https://github.com/oxidezap/whatsapp-rust", rev = "8d17998a49e08ffbc3d7ff24ba0df88819928572", default-features = false, features = ["sqlite-storage-bundled"] }
 
+# Linux host unit tests link eframe/winit on the host CPU; with eframe default
+# features off, winit needs an explicit X11 backend on Unix hosts (never built
+# for Android targets, and resolver v3 keeps Android feature sets isolated).
+[target.'cfg(all(unix, not(target_os = "android")))'.dependencies]
+winit = { version = "0.30.13", default-features = false, features = ["x11"] }
+
 [build-dependencies]
 fastframe-i18n = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0", features = ["build"] }
 
